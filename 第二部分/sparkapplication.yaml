@@ -1,0 +1,35 @@
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: SparkApplication
+metadata:
+  name: pyspark-analysis
+  namespace: default
+spec:
+  type: Python
+  pythonVersion: "3"
+  mode: cluster
+  image: swr.cn-southwest-2.myhuaweicloud.com/cloud-computing/pyspark:v15
+  mainApplicationFile: local:///opt/spark/work/analyze.py
+  sparkVersion: "3.4.0"
+  restartPolicy:
+    type: Never
+    # 关键：认证配置放在这里
+  sparkConf:
+    # OBS 认证信息 - 方法1：直接配置AK/SK（适合测试）
+    "spark.hadoop.fs.s3a.access.key": "HPUAK0TAOH8GOABV39WZ"
+    "spark.hadoop.fs.s3a.secret.key": "wSewYSApSCvHeQgGeEfM8yscDNJ8xKVg35QjEUx2"
+    "spark.hadoop.fs.s3a.endpoint": "obs.cn-southwest-2.myhuaweicloud.com"
+    
+    # 关键配置：使用路径风格访问（华为云OBS必须）
+    "spark.hadoop.fs.s3a.path.style.access": "true"
+    
+    # 可选：提升性能
+    "spark.hadoop.fs.s3a.connection.maximum": "100"
+    "spark.hadoop.fs.s3a.fast.upload": "true"
+  driver:
+    cores: 1
+    memory: "1g"
+    serviceAccount: spark
+  executor:
+    cores: 1
+    instances: 1
+    memory: "1G"

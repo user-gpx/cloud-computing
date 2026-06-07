@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <title>前端页面</title>
+</head>
+
+<body>
+    <h1>前端页面</h1>
+    <p>学号：2023112604</p>
+    <p>姓名：葛平旭</p>
+
+    <button onclick="callBackend()">调用后端</button>
+    <pre id="result"></pre>
+
+    <script>
+        async function callBackend() {
+            const res = await fetch("/api/hello");
+            const data = await res.text();  // 注意这里是 text()，不是 json()
+            document.getElementById("result").textContent = data;
+        }
+    </script>
+</body>
+
+</html>

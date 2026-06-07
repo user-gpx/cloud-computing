@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sensor-publisher
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sensor-publisher
+  template:
+    metadata:
+      labels:
+        app: sensor-publisher
+    spec:
+      containers:
+        - name: sensor-publisher
+          image: sensor-publisher:1.0
+          imagePullPolicy: Never
+          env:
+            - name: MQTT_HOST
+              value: "116.63.178.141"
+            - name: MQTT_PORT
+              value: "31883"
+            - name: MQTT_TOPIC
+              value: "edge/sensor/data"
+            - name: DEVICE_ID
+              value: "edge-device-001"

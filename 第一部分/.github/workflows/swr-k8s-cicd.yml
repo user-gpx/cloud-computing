@@ -1,0 +1,94 @@
+name: Build Push SWR And Deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+env:
+  SWR_REGISTRY: ${{ secrets.SWR_REGISTRY }}
+  SWR_NAMESPACE: ${{ secrets.SWR_NAMESPACE }}
+  BACKEND_IMAGE: cloud-course-backend
+  FRONTEND_IMAGE: cloud-course-frontend
+  K8S_NAMESPACE: default
+
+jobs:
+  build-push-deploy:
+    name: Build, Push and Update K8s
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Generate image tag
+        id: meta
+        run: echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Huawei Cloud SWR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.SWR_REGISTRY }}
+          username: ${{ secrets.SWR_USERNAME }}
+          password: ${{ secrets.SWR_PASSWORD }}
+
+      - name: Build and push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile.backend
+          push: true
+          tags: |
+            ${{ env.SWR_REGISTRY }}/${{ env.SWR_NAMESPACE }}/${{ env.BACKEND_IMAGE }}:${{ steps.meta.outputs.tag }}
+            ${{ env.SWR_REGISTRY }}/${{ env.SWR_NAMESPACE }}/${{ env.BACKEND_IMAGE }}:latest
+
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile.frontend
+          push: true
+          tags: |
+            ${{ env.SWR_REGISTRY }}/${{ env.SWR_NAMESPACE }}/${{ env.FRONTEND_IMAGE }}:${{ steps.meta.outputs.tag }}
+            ${{ env.SWR_REGISTRY }}/${{ env.SWR_NAMESPACE }}/${{ env.FRONTEND_IMAGE }}:latest
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Configure kubeconfig
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "${{ secrets.KUBE_CONFIG_B64 }}" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Configure SWR image pull secret
+        run: |
+          kubectl create secret docker-registry swr-secret \
+            --docker-server="${SWR_REGISTRY}" \
+            --docker-username="${{ secrets.SWR_USERNAME }}" \
+            --docker-password="${{ secrets.SWR_PASSWORD }}" \
+            -n "${K8S_NAMESPACE}" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Apply base manifests
+        run: kubectl apply -n "${K8S_NAMESPACE}" -f k8s/
+
+      - name: Update Kubernetes deployment images
+        run: |
+          kubectl set image deployment/backend backend="${SWR_REGISTRY}/${SWR_NAMESPACE}/${BACKEND_IMAGE}:${{ steps.meta.outputs.tag }}" -n "${K8S_NAMESPACE}"
+          kubectl set image deployment/frontend frontend="${SWR_REGISTRY}/${SWR_NAMESPACE}/${FRONTEND_IMAGE}:${{ steps.meta.outputs.tag }}" -n "${K8S_NAMESPACE}"
+
+      - name: Wait for rollout
+        run: |
+          kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=180s
+          kubectl rollout status deployment/frontend -n "${K8S_NAMESPACE}" --timeout=180s
+
+      - name: Show deployment images
+        run: |
+          kubectl get deployment backend frontend -n "${K8S_NAMESPACE}" -o wide
+          kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend -o jsonpath='{.items[*].spec.containers[*].image}{"\n"}'
+          kubectl get pods -n "${K8S_NAMESPACE}" -l app=frontend -o jsonpath='{.items[*].spec.containers[*].image}{"\n"}'
